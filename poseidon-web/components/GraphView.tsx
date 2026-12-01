@@ -1,17 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as d3 from "d3";
-import { fetchGraph, type GraphData, type GraphNode } from "@/lib/api";
+import {
+  DEFAULT_LIMIT,
+  LIMIT_OPTIONS,
+  fetchGraph,
+  type GraphData,
+  type GraphNode,
+} from "@/lib/api";
 
-// Step 2: prove that data flows from the API to the screen.
-// Fixed sizes and no interaction yet; encodings and polish come later.
+// Fixed sizes and no graph interaction yet; encodings come in a later step.
 
 type SimNode = GraphNode & d3.SimulationNodeDatum;
 type SimLink = d3.SimulationLinkDatum<SimNode>;
 
 const WIDTH = 960;
 const HEIGHT = 600;
+const REQUEST_TIMEOUT_MS = 60_000; // larger graphs and Lambda cold starts are slow
 
 function nodeFill(node: GraphNode): string {
   if (node.type === "agency") return "var(--color-agency)";
@@ -25,24 +31,87 @@ function shortName(name: string): string {
   return name.length > 24 ? `${name.slice(0, 23)}…` : name;
 }
 
-export default function GraphView() {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const [data, setData] = useState<GraphData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+type Props = {
+  // Top companies fetched on the server. Null if that fetch failed, in which
+  // case this component fetches them itself.
+  initialData: GraphData | null;
+};
 
-  // 1. Fetch
-  useEffect(() => {
+export default function GraphView({ initialData }: Props) {
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  const [data, setData] = useState<GraphData | null>(initialData);
+  const [shownLimit, setShownLimit] = useState<number>(DEFAULT_LIMIT);
+  const [loadingLimit, setLoadingLimit] = useState<number | null>(
+    initialData ? null : DEFAULT_LIMIT,
+  );
+  const [error, setError] = useState<{ limit: number; message: string } | null>(
+    null,
+  );
+
+  const cache = useRef(new Map<number, GraphData>());
+  const inFlight = useRef<AbortController | null>(null);
+
+  // Show `limit` companies. Switching back to a size we already have is
+  // instant; otherwise fetch it while the current graph stays on screen.
+  const load = useCallback((limit: number) => {
+    const cached = cache.current.get(limit);
+    if (cached) {
+      setData(cached);
+      setShownLimit(limit);
+      setError(null);
+      return;
+    }
+
+    inFlight.current?.abort();
     const controller = new AbortController();
-    fetchGraph(25, controller.signal)
-      .then(setData)
+    inFlight.current = controller;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+
+    setLoadingLimit(limit);
+    setError(null);
+
+    fetchGraph(limit, { signal: controller.signal })
+      .then((result) => {
+        cache.current.set(limit, result);
+        setData(result);
+        setShownLimit(limit);
+      })
       .catch((e: unknown) => {
-        if (controller.signal.aborted) return; // unmounted or re-run
-        setError(e instanceof Error ? e.message : "Failed to load graph");
+        if (inFlight.current !== controller) return; // superseded or unmounted
+        setError({
+          limit,
+          message: timedOut
+            ? "The request timed out."
+            : e instanceof Error
+              ? e.message
+              : "Failed to load graph",
+        });
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (inFlight.current === controller) {
+          inFlight.current = null;
+          setLoadingLimit(null);
+        }
       });
-    return () => controller.abort();
   }, []);
 
-  // 2. Draw. React owns the <svg>; D3 draws inside it.
+  // On mount: remember the server-fetched data, or fetch it if the server failed.
+  useEffect(() => {
+    if (initialData) cache.current.set(DEFAULT_LIMIT, initialData);
+    else load(DEFAULT_LIMIT);
+    return () => {
+      inFlight.current?.abort();
+      inFlight.current = null;
+    };
+  }, [initialData, load]);
+
+  // Draw. React owns the <svg>; D3 draws inside it.
   useEffect(() => {
     if (!data || !svgRef.current) return;
 
@@ -112,32 +181,88 @@ export default function GraphView() {
     };
   }, [data]);
 
-  if (error) {
-    return (
-      <p role="alert" className="text-risk-high">
-        Could not load graph: {error}
-      </p>
-    );
-  }
-  if (!data) {
-    return <p className="text-muted">Loading graph…</p>;
-  }
-
-  const companies = data.nodes.filter((n) => n.type === "company").length;
-  const agencies = data.nodes.length - companies;
+  const companies = data?.nodes.filter((n) => n.type === "company").length ?? 0;
+  const agencies = data ? data.nodes.length - companies : 0;
+  const busy = loadingLimit !== null;
 
   return (
     <div>
-      <p className="mb-3 font-mono text-sm text-muted">
-        {companies} companies · {agencies} agencies · {data.edges.length} edges
-      </p>
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        className="h-auto w-full rounded-sm border border-border bg-surface"
-        role="img"
-        aria-label="Network graph of companies and the agencies that award them contracts"
-      />
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="font-mono text-sm text-muted">
+          {data
+            ? `${companies} companies · ${agencies} agencies · ${data.edges.length} edges`
+            : " "}
+        </p>
+        <div
+          role="group"
+          aria-label="Number of companies shown"
+          className="flex items-center gap-2"
+        >
+          <span className="text-xs uppercase tracking-wide text-muted">
+            Top
+          </span>
+          {LIMIT_OPTIONS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={data !== null && shownLimit === n}
+              disabled={busy}
+              onClick={() => load(n)}
+              className={`rounded-sm border px-3 py-1 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-50 ${
+                data !== null && shownLimit === n
+                  ? "border-accent bg-surface-2 text-text"
+                  : "border-border text-muted hover:text-text"
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {busy && (
+        <p
+          role="status"
+          className="mb-3 flex items-center gap-2 text-sm text-muted"
+        >
+          <span
+            aria-hidden
+            className="inline-block size-3 animate-spin rounded-full border-2 border-border border-t-accent"
+          />
+          Loading the top {loadingLimit} companies… this can take 10–20
+          seconds.
+          {data && " The current graph stays visible."}
+        </p>
+      )}
+
+      {error && !busy && (
+        <p role="alert" className="mb-3 text-sm text-risk-high">
+          Could not load the top {error.limit}: {error.message}{" "}
+          <button
+            type="button"
+            onClick={() => load(error.limit)}
+            className="underline"
+          >
+            Retry
+          </button>
+        </p>
+      )}
+
+      {data ? (
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          className="h-auto w-full rounded-sm border border-border bg-surface"
+          role="img"
+          aria-label="Network graph of companies and the agencies that award them contracts"
+        />
+      ) : (
+        // Same shape as the graph, so the page doesn't jump when data arrives.
+        <div
+          className="w-full rounded-sm border border-border bg-surface"
+          style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
+        />
+      )}
     </div>
   );
 }
