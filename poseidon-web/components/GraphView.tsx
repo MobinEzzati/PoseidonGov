@@ -6,25 +6,45 @@ import {
   DEFAULT_LIMIT,
   LIMIT_OPTIONS,
   fetchGraph,
+  type AgencyNode,
+  type CompanyNode,
   type GraphData,
-  type GraphNode,
 } from "@/lib/api";
+import { formatUsd } from "@/lib/format";
+import GraphLegend from "@/components/GraphLegend";
 
-// Fixed sizes and no graph interaction yet; encodings come in a later step.
+// Encoding: company radius ~ total_value, company color ~ recompete tier,
+// agencies are small squares, edge width ~ awarded value.
+// No graph interaction yet; that comes in the next step.
 
-type SimNode = GraphNode & d3.SimulationNodeDatum;
-type SimLink = d3.SimulationLinkDatum<SimNode>;
+type SimCompany = CompanyNode & d3.SimulationNodeDatum;
+type SimAgency = AgencyNode & d3.SimulationNodeDatum;
+type SimNode = SimCompany | SimAgency;
+type SimLink = d3.SimulationLinkDatum<SimNode> & { value: number };
 
 const WIDTH = 960;
 const HEIGHT = 600;
 const REQUEST_TIMEOUT_MS = 60_000; // larger graphs and Lambda cold starts are slow
 
-function nodeFill(node: GraphNode): string {
-  if (node.type === "agency") return "var(--color-agency)";
-  if (node.recompete_label === "HIGH") return "var(--color-risk-high)";
-  if (node.recompete_label === "MEDIUM") return "var(--color-risk-med)";
-  if (node.recompete_label === "LOW") return "var(--color-risk-low)";
+const COMPANY_RADIUS: [number, number] = [6, 26]; // px, smallest to largest
+const AGENCY_HALF_SIDE = 5; // agencies are 10px squares
+const EDGE_WIDTH: [number, number] = [0.75, 6]; // px
+const LABELED_COMPANIES = 12; // only the biggest get a permanent label
+
+function companyFill(company: CompanyNode): string {
+  if (company.recompete_label === "HIGH") return "var(--color-risk-high)";
+  if (company.recompete_label === "MEDIUM") return "var(--color-risk-med)";
+  if (company.recompete_label === "LOW") return "var(--color-risk-low)";
   return "var(--color-muted)"; // unknown label
+}
+
+function companyTooltip(c: CompanyNode): string {
+  return [
+    c.id,
+    `Total awarded: ${formatUsd(c.total_value)}`,
+    `Customer concentration (HHI): ${c.hhi.toFixed(2)} · ${c.hhi_label}`,
+    `Recompete risk: ${c.recompete_risk.toFixed(3)} · ${c.recompete_label}`,
+  ].join("\n");
 }
 
 function shortName(name: string): string {
@@ -121,7 +141,34 @@ export default function GraphView({ initialData }: Props) {
     // d3.forceLink throws if an edge points at a node that doesn't exist.
     const links: SimLink[] = data.edges
       .filter((e) => ids.has(e.source) && ids.has(e.target))
-      .map((e) => ({ source: e.source, target: e.target }));
+      .map((e) => ({ source: e.source, target: e.target, value: e.value }));
+
+    const companyNodes = nodes.filter(
+      (n): n is SimCompany => n.type === "company",
+    );
+    const agencyNodes = nodes.filter(
+      (n): n is SimAgency => n.type === "agency",
+    );
+
+    // Square-root scales: area (not width) tracks value, and the huge range
+    // between the biggest and smallest company stays readable.
+    const radius = d3
+      .scaleSqrt()
+      .domain(d3.extent(companyNodes, (c) => c.total_value) as [number, number])
+      .range(COMPANY_RADIUS);
+    const edgeWidth = d3
+      .scaleSqrt()
+      .domain(d3.extent(links, (l) => l.value) as [number, number])
+      .range(EDGE_WIDTH);
+    const nodeRadius = (n: SimNode) =>
+      n.type === "company" ? radius(n.total_value) : AGENCY_HALF_SIDE;
+
+    const labeled = new Set(
+      [...companyNodes]
+        .sort((a, b) => b.total_value - a.total_value)
+        .slice(0, LABELED_COMPANIES)
+        .map((c) => c.id),
+    );
 
     const svg = d3.select(svgRef.current);
     svg.selectAll("*").remove();
@@ -133,25 +180,37 @@ export default function GraphView({ initialData }: Props) {
       .selectAll<SVGLineElement, SimLink>("line")
       .data(links)
       .join("line")
-      .attr("stroke-width", 1);
+      .attr("stroke-width", (d) => edgeWidth(d.value));
 
-    const nodeSel = svg
+    const agencySel = svg
       .append("g")
-      .selectAll<SVGCircleElement, SimNode>("circle")
-      .data(nodes)
+      .attr("fill", "var(--color-agency)")
+      .selectAll<SVGRectElement, SimAgency>("rect")
+      .data(agencyNodes)
+      .join("rect")
+      .attr("width", AGENCY_HALF_SIDE * 2)
+      .attr("height", AGENCY_HALF_SIDE * 2);
+    agencySel.append("title").text((d) => d.id);
+
+    const companySel = svg
+      .append("g")
+      .selectAll<SVGCircleElement, SimCompany>("circle")
+      .data(companyNodes)
       .join("circle")
-      .attr("r", (d) => (d.type === "company" ? 9 : 6))
-      .attr("fill", nodeFill);
-    nodeSel.append("title").text((d) => d.id);
+      .attr("r", (d) => radius(d.total_value))
+      .attr("fill", companyFill)
+      .attr("stroke", "var(--color-bg)")
+      .attr("stroke-width", 1.5);
+    companySel.append("title").text(companyTooltip);
 
     const labelSel = svg
       .append("g")
       .attr("fill", "var(--color-muted)")
       .attr("font-size", 10)
-      .selectAll<SVGTextElement, SimNode>("text")
-      .data(nodes.filter((n) => n.type === "company"))
+      .selectAll<SVGTextElement, SimCompany>("text")
+      .data(companyNodes.filter((c) => labeled.has(c.id)))
       .join("text")
-      .attr("dx", 12)
+      .attr("dx", (d) => radius(d.total_value) + 4)
       .attr("dy", 3)
       .text((d) => shortName(d.id));
 
@@ -163,7 +222,11 @@ export default function GraphView({ initialData }: Props) {
       )
       .force("charge", d3.forceManyBody().strength(-220))
       .force("center", d3.forceCenter(WIDTH / 2, HEIGHT / 2))
-      .force("collide", d3.forceCollide(14));
+      // Gentle pull toward the middle, so groups with no link to the main
+      // cluster don't drift out of the drawing area.
+      .force("x", d3.forceX(WIDTH / 2).strength(0.06))
+      .force("y", d3.forceY(HEIGHT / 2).strength(0.1))
+      .force("collide", d3.forceCollide<SimNode>((d) => nodeRadius(d) + 3));
 
     simulation.on("tick", () => {
       // After forceLink resolves ids, source/target are node objects.
@@ -172,7 +235,10 @@ export default function GraphView({ initialData }: Props) {
         .attr("y1", (d) => (d.source as SimNode).y ?? 0)
         .attr("x2", (d) => (d.target as SimNode).x ?? 0)
         .attr("y2", (d) => (d.target as SimNode).y ?? 0);
-      nodeSel.attr("cx", (d) => d.x ?? 0).attr("cy", (d) => d.y ?? 0);
+      agencySel
+        .attr("x", (d) => (d.x ?? 0) - AGENCY_HALF_SIDE)
+        .attr("y", (d) => (d.y ?? 0) - AGENCY_HALF_SIDE);
+      companySel.attr("cx", (d) => d.x ?? 0).attr("cy", (d) => d.y ?? 0);
       labelSel.attr("x", (d) => d.x ?? 0).attr("y", (d) => d.y ?? 0);
     });
 
@@ -274,6 +340,8 @@ export default function GraphView({ initialData }: Props) {
           style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
         />
       )}
+
+      {data && <GraphLegend />}
     </section>
   );
 }
