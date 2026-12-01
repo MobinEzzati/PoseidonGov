@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { formatUsd } from "@/lib/format";
 import GraphLegend from "@/components/GraphLegend";
+import Inspector from "@/components/Inspector";
 
 // Encoding: company radius ~ total_value, company color ~ recompete tier,
 // agencies are small squares, edge width ~ awarded value.
@@ -413,132 +414,149 @@ export default function GraphView({ initialData }: Props) {
   const agencies = data ? data.nodes.length - companies : 0;
   const busy = loadingLimit !== null;
 
+  // What the inspector shows: the selected node and the edges that touch it.
+  const selectedNode =
+    data && selectedId
+      ? (data.nodes.find((n) => n.id === selectedId) ?? null)
+      : null;
+  const selectedEdges =
+    data && selectedId
+      ? data.edges.filter((e) => e.source === selectedId || e.target === selectedId)
+      : [];
+
   return (
-    <section
-      aria-labelledby="graph-heading"
-      className="overflow-hidden rounded-sm border border-border bg-surface"
-    >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <h2 id="graph-heading" className="text-sm font-semibold">
-            Contract network
-          </h2>
-          <p className="font-mono text-xs text-muted">
-            {data
-              ? `${companies} companies · ${agencies} agencies · ${data.edges.length} edges`
-              : "\u00a0"}
-          </p>
-        </div>
-        <div
-          role="group"
-          aria-label="Number of companies shown"
-          className="flex items-center gap-2"
-        >
-          <button
-            type="button"
-            disabled={!data}
-            onClick={() => resetViewRef.current?.()}
-            className="mr-2 rounded-sm border border-border px-3 py-1 text-sm text-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <section
+        aria-labelledby="graph-heading"
+        className="overflow-hidden rounded-sm border border-border bg-surface"
+      >
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <div>
+            <h2 id="graph-heading" className="text-sm font-semibold">
+              Contract network
+            </h2>
+            <p className="font-mono text-xs text-muted">
+              {data
+                ? `${companies} companies · ${agencies} agencies · ${data.edges.length} edges`
+                : "\u00a0"}
+            </p>
+          </div>
+          <div
+            role="group"
+            aria-label="Number of companies shown"
+            className="flex items-center gap-2"
           >
-            Reset view
-          </button>
-          <span className="text-xs uppercase tracking-wide text-muted">
-            Top
-          </span>
-          {LIMIT_OPTIONS.map((n) => (
             <button
-              key={n}
               type="button"
-              aria-pressed={data !== null && shownLimit === n}
-              disabled={busy}
-              onClick={() => load(n)}
-              className={`rounded-sm border px-3 py-1 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-50 ${
-                data !== null && shownLimit === n
-                  ? "border-accent bg-surface-2 text-text"
-                  : "border-border text-muted hover:text-text"
-              }`}
+              disabled={!data}
+              onClick={() => resetViewRef.current?.()}
+              className="mr-2 rounded-sm border border-border px-3 py-1 text-sm text-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {n}
+              Reset view
             </button>
-          ))}
-        </div>
-      </header>
+            <span className="text-xs uppercase tracking-wide text-muted">
+              Top
+            </span>
+            {LIMIT_OPTIONS.map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={data !== null && shownLimit === n}
+                disabled={busy}
+                onClick={() => load(n)}
+                className={`rounded-sm border px-3 py-1 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-50 ${
+                  data !== null && shownLimit === n
+                    ? "border-accent bg-surface-2 text-text"
+                    : "border-border text-muted hover:text-text"
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        </header>
 
-      {data && (
-        <div
-          aria-live="polite"
-          className="flex h-10 items-center gap-2 border-b border-border px-4 text-xs text-muted"
-        >
-          {selectedId ? (
-            <>
-              <span>Selected</span>
-              <span className="inline-flex min-w-0 items-center gap-1 rounded-sm border border-accent bg-surface-2 py-0.5 pl-2 pr-1 text-text">
-                <span className="truncate">{selectedId}</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(null)}
-                  aria-label={`Clear selection: ${selectedId}`}
-                  className="rounded-sm px-1.5 hover:bg-border"
-                >
-                  ✕
-                </button>
-              </span>
-              <span className="hidden shrink-0 sm:inline">Esc to clear</span>
-            </>
-          ) : (
-            <span>Click a company or agency to select it</span>
-          )}
-        </div>
-      )}
-
-      {busy && (
-        <p
-          role="status"
-          className="flex items-center gap-2 border-b border-border px-4 py-2 text-sm text-muted"
-        >
-          <span
-            aria-hidden
-            className="inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-accent"
-          />
-          Loading the top {loadingLimit} companies… this can take 10–20
-          seconds.
-          {data && " The current graph stays visible."}
-        </p>
-      )}
-
-      {error && !busy && (
-        <p
-          role="alert"
-          className="border-b border-border px-4 py-2 text-sm text-risk-high"
-        >
-          Could not load the top {error.limit}: {error.message}{" "}
-          <button
-            type="button"
-            onClick={() => load(error.limit)}
-            className="underline"
+        {data && (
+          <div
+            aria-live="polite"
+            className="flex h-10 items-center gap-2 border-b border-border px-4 text-xs text-muted"
           >
-            Retry
-          </button>
-        </p>
-      )}
+            {selectedId ? (
+              <>
+                <span>Selected</span>
+                <span className="inline-flex min-w-0 items-center gap-1 rounded-sm border border-accent bg-surface-2 py-0.5 pl-2 pr-1 text-text">
+                  <span className="truncate">{selectedId}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(null)}
+                    aria-label={`Clear selection: ${selectedId}`}
+                    className="rounded-sm px-1.5 hover:bg-border"
+                  >
+                    ✕
+                  </button>
+                </span>
+                <span className="hidden shrink-0 sm:inline">Esc to clear</span>
+              </>
+            ) : (
+              <span>Click a company or agency to select it</span>
+            )}
+          </div>
+        )}
 
-      {data ? (
-        <svg
-          ref={svgRef}
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="block h-auto w-full cursor-grab active:cursor-grabbing"
-          role="img"
-          aria-label="Network graph of companies and the agencies that award them contracts"
-        />
-      ) : (
-        // Same shape as the graph, so the page doesn't jump when data arrives.
-        <div
-          className="w-full"
-          style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
-        />
-      )}
+        {busy && (
+          <p
+            role="status"
+            className="flex items-center gap-2 border-b border-border px-4 py-2 text-sm text-muted"
+          >
+            <span
+              aria-hidden
+              className="inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-accent"
+            />
+            Loading the top {loadingLimit} companies… this can take 10–20
+            seconds.
+            {data && " The current graph stays visible."}
+          </p>
+        )}
 
-      {data && <GraphLegend />}
-    </section>
+        {error && !busy && (
+          <p
+            role="alert"
+            className="border-b border-border px-4 py-2 text-sm text-risk-high"
+          >
+            Could not load the top {error.limit}: {error.message}{" "}
+            <button
+              type="button"
+              onClick={() => load(error.limit)}
+              className="underline"
+            >
+              Retry
+            </button>
+          </p>
+        )}
+
+        {data ? (
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            className="block h-auto w-full cursor-grab active:cursor-grabbing"
+            role="img"
+            aria-label="Network graph of companies and the agencies that award them contracts"
+          />
+        ) : (
+          // Same shape as the graph, so the page doesn't jump when data arrives.
+          <div
+            className="w-full"
+            style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
+          />
+        )}
+
+        {data && <GraphLegend />}
+      </section>
+      <Inspector
+        node={selectedNode}
+        edges={selectedEdges}
+        onSelect={setSelectedId}
+      />
+    </div>
   );
 }
