@@ -1,26 +1,33 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Palette: slate neutrals plus one accent. The three risk colors are the only
+   saturated colors and are used for risk indicators only. `static` makes
+   Tailwind emit every variable, so D3 can use var(--color-*) in SVG. */
+@theme static {
+  --color-bg: #0f1419;
+  --color-surface: #151b23;
+  --color-surface-2: #1c2430;
+  --color-border: #2a3441;
+  --color-text: #e6eaf0;
+  --color-muted: #8b98a9;
+  --color-accent: #4c90f0;
+  --color-risk-high: #ef6b6b;
+  --color-risk-med: #f0a13a;
+  --color-risk-low: #3fb27f;
+  --color-agency: #6b7a8f;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
