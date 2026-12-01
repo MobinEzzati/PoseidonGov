@@ -13,6 +13,7 @@ import {
 import { formatUsd } from "@/lib/format";
 import GraphLegend from "@/components/GraphLegend";
 import Inspector from "@/components/Inspector";
+import KpiTiles from "@/components/KpiTiles";
 
 // Encoding: company radius ~ total_value, company color ~ recompete tier,
 // agencies are small squares, edge width ~ awarded value.
@@ -426,6 +427,7 @@ export default function GraphView({ initialData }: Props) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <KpiTiles data={data} className="lg:col-span-2" />
       <section
         aria-labelledby="graph-heading"
         className="overflow-hidden rounded-sm border border-border bg-surface"
