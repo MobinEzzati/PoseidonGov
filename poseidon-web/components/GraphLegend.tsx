@@ -48,6 +48,10 @@ export default function GraphLegend() {
         <span aria-hidden className="inline-block h-px w-6 bg-agency" />
         <span aria-hidden className="inline-block h-1 w-6 bg-agency" />
       </div>
+
+      <p className="lg:ml-auto">
+        Scroll to zoom · drag to pan · hover to highlight
+      </p>
     </div>
   );
 }

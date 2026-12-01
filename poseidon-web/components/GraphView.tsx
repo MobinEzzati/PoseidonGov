@@ -30,6 +30,9 @@ const COMPANY_RADIUS: [number, number] = [6, 26]; // px, smallest to largest
 const AGENCY_HALF_SIDE = 5; // agencies are 10px squares
 const EDGE_WIDTH: [number, number] = [0.75, 6]; // px
 const LABELED_COMPANIES = 12; // only the biggest get a permanent label
+const LABEL_FONT_PX = 10;
+const DIMMED_OPACITY = 0.12; // everything outside the hovered node's neighborhood
+const ZOOM_EXTENT: [number, number] = [0.4, 6];
 
 function companyFill(company: CompanyNode): string {
   if (company.recompete_label === "HIGH") return "var(--color-risk-high)";
@@ -59,6 +62,7 @@ type Props = {
 
 export default function GraphView({ initialData }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const resetViewRef = useRef<(() => void) | null>(null);
 
   const [data, setData] = useState<GraphData | null>(initialData);
   const [shownLimit, setShownLimit] = useState<number>(DEFAULT_LIMIT);
@@ -131,7 +135,9 @@ export default function GraphView({ initialData }: Props) {
     };
   }, [initialData, load]);
 
-  // Draw. React owns the <svg>; D3 draws inside it.
+  // Draw. React owns the <svg>; D3 draws inside it. This runs only when the
+  // data changes: hover and zoom change styles and transforms directly, so
+  // they never re-render React or restart the layout.
   useEffect(() => {
     if (!data || !svgRef.current) return;
 
@@ -139,9 +145,23 @@ export default function GraphView({ initialData }: Props) {
     const nodes: SimNode[] = data.nodes.map((n) => ({ ...n }));
     const ids = new Set(nodes.map((n) => n.id));
     // d3.forceLink throws if an edge points at a node that doesn't exist.
-    const links: SimLink[] = data.edges
-      .filter((e) => ids.has(e.source) && ids.has(e.target))
-      .map((e) => ({ source: e.source, target: e.target, value: e.value }));
+    const validEdges = data.edges.filter(
+      (e) => ids.has(e.source) && ids.has(e.target),
+    );
+    const links: SimLink[] = validEdges.map((e) => ({
+      source: e.source,
+      target: e.target,
+      value: e.value,
+    }));
+
+    // Who is connected to whom, for hover highlighting.
+    const neighbors = new Map<string, Set<string>>();
+    for (const e of validEdges) {
+      if (!neighbors.has(e.source)) neighbors.set(e.source, new Set());
+      if (!neighbors.has(e.target)) neighbors.set(e.target, new Set());
+      neighbors.get(e.source)!.add(e.target);
+      neighbors.get(e.target)!.add(e.source);
+    }
 
     const companyNodes = nodes.filter(
       (n): n is SimCompany => n.type === "company",
@@ -163,7 +183,7 @@ export default function GraphView({ initialData }: Props) {
     const nodeRadius = (n: SimNode) =>
       n.type === "company" ? radius(n.total_value) : AGENCY_HALF_SIDE;
 
-    const labeled = new Set(
+    const alwaysLabeled = new Set(
       [...companyNodes]
         .sort((a, b) => b.total_value - a.total_value)
         .slice(0, LABELED_COMPANIES)
@@ -172,17 +192,18 @@ export default function GraphView({ initialData }: Props) {
 
     const svg = d3.select(svgRef.current);
     svg.selectAll("*").remove();
+    // Everything lives in one group, which is what zooming and panning move.
+    const viewport = svg.append("g");
 
-    const linkSel = svg
+    const linkSel = viewport
       .append("g")
       .attr("stroke", "var(--color-agency)")
-      .attr("stroke-opacity", 0.5)
       .selectAll<SVGLineElement, SimLink>("line")
       .data(links)
       .join("line")
       .attr("stroke-width", (d) => edgeWidth(d.value));
 
-    const agencySel = svg
+    const agencySel = viewport
       .append("g")
       .attr("fill", "var(--color-agency)")
       .selectAll<SVGRectElement, SimAgency>("rect")
@@ -192,7 +213,7 @@ export default function GraphView({ initialData }: Props) {
       .attr("height", AGENCY_HALF_SIDE * 2);
     agencySel.append("title").text((d) => d.id);
 
-    const companySel = svg
+    const companySel = viewport
       .append("g")
       .selectAll<SVGCircleElement, SimCompany>("circle")
       .data(companyNodes)
@@ -203,16 +224,64 @@ export default function GraphView({ initialData }: Props) {
       .attr("stroke-width", 1.5);
     companySel.append("title").text(companyTooltip);
 
-    const labelSel = svg
+    // Every node has a label; most are hidden until their neighborhood is hovered.
+    const labelSel = viewport
       .append("g")
       .attr("fill", "var(--color-muted)")
-      .attr("font-size", 10)
-      .selectAll<SVGTextElement, SimCompany>("text")
-      .data(companyNodes.filter((c) => labeled.has(c.id)))
+      .attr("font-size", LABEL_FONT_PX)
+      .attr("pointer-events", "none")
+      .selectAll<SVGTextElement, SimNode>("text")
+      .data(nodes)
       .join("text")
-      .attr("dx", (d) => radius(d.total_value) + 4)
+      .attr("dx", (d) => nodeRadius(d) + 4)
       .attr("dy", 3)
       .text((d) => shortName(d.id));
+
+    // Highlight a node and its neighbors; null restores the default view.
+    const highlight = (activeId: string | null) => {
+      const near = activeId ? (neighbors.get(activeId) ?? new Set<string>()) : null;
+      const isNear = (id: string) =>
+        activeId === null || id === activeId || near!.has(id);
+
+      companySel.attr("opacity", (d) => (isNear(d.id) ? 1 : DIMMED_OPACITY));
+      agencySel.attr("opacity", (d) => (isNear(d.id) ? 1 : DIMMED_OPACITY));
+      linkSel.attr("stroke-opacity", (l) => {
+        if (activeId === null) return 0.5;
+        const touches =
+          (l.source as SimNode).id === activeId ||
+          (l.target as SimNode).id === activeId;
+        return touches ? 0.9 : 0.05;
+      });
+      labelSel.attr("opacity", (d) => {
+        if (activeId === null) return alwaysLabeled.has(d.id) ? 1 : 0;
+        return isNear(d.id) ? 1 : 0;
+      });
+    };
+    highlight(null);
+
+    companySel
+      .on("mouseenter", (_event, d) => highlight(d.id))
+      .on("mouseleave", () => highlight(null));
+    agencySel
+      .on("mouseenter", (_event, d) => highlight(d.id))
+      .on("mouseleave", () => highlight(null));
+    svg.on("mouseleave", () => highlight(null));
+
+    // Zoom with the wheel or a pinch, pan by dragging the background.
+    const zoom = d3
+      .zoom<SVGSVGElement, unknown>()
+      .scaleExtent(ZOOM_EXTENT)
+      .on("zoom", (event: d3.D3ZoomEvent<SVGSVGElement, unknown>) => {
+        viewport.attr("transform", event.transform.toString());
+        // Keep labels the same size on screen however far we zoom in.
+        labelSel.attr("font-size", LABEL_FONT_PX / event.transform.k);
+      });
+    svg.call(zoom).on("dblclick.zoom", null);
+    // A rebuilt graph starts from the default view. (The svg element remembers
+    // its last transform, which would no longer match the new viewport group.)
+    svg.call(zoom.transform, d3.zoomIdentity);
+    resetViewRef.current = () =>
+      svg.transition().duration(300).call(zoom.transform, d3.zoomIdentity);
 
     const simulation = d3
       .forceSimulation<SimNode>(nodes)
@@ -244,6 +313,9 @@ export default function GraphView({ initialData }: Props) {
 
     return () => {
       simulation.stop();
+      svg.interrupt();
+      svg.on(".zoom", null).on("mouseleave", null);
+      resetViewRef.current = null;
     };
   }, [data]);
 
@@ -272,6 +344,14 @@ export default function GraphView({ initialData }: Props) {
           aria-label="Number of companies shown"
           className="flex items-center gap-2"
         >
+          <button
+            type="button"
+            disabled={!data}
+            onClick={() => resetViewRef.current?.()}
+            className="mr-2 rounded-sm border border-border px-3 py-1 text-sm text-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Reset view
+          </button>
           <span className="text-xs uppercase tracking-wide text-muted">
             Top
           </span>
@@ -329,7 +409,7 @@ export default function GraphView({ initialData }: Props) {
         <svg
           ref={svgRef}
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="block h-auto w-full"
+          className="block h-auto w-full cursor-grab active:cursor-grabbing"
           role="img"
           aria-label="Network graph of companies and the agencies that award them contracts"
         />
