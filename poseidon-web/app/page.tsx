@@ -1,4 +1,5 @@
 import GraphView from "@/components/GraphView";
+import TopBar from "@/components/TopBar";
 import { DEFAULT_LIMIT, fetchGraph, type GraphData } from "@/lib/api";
 
 // The graph only changes when the batch load is re-run, so an hour is plenty.
@@ -18,9 +19,15 @@ export default async function Home() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 p-6">
-      <h1 className="mb-4 text-lg font-semibold">PoseidonGov</h1>
-      <GraphView initialData={initialData} />
-    </main>
+    <>
+      <TopBar />
+      <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-6">
+        <h1 className="sr-only">PoseidonGov deal-intelligence graph</h1>
+        <GraphView initialData={initialData} />
+      </main>
+      <footer className="border-t border-border px-6 py-3 text-xs text-muted">
+        Data sources: USASpending.gov · FAA Aircraft Registry · SAM.gov
+      </footer>
+    </>
   );
 }

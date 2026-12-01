@@ -186,13 +186,21 @@ export default function GraphView({ initialData }: Props) {
   const busy = loadingLimit !== null;
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="font-mono text-sm text-muted">
-          {data
-            ? `${companies} companies · ${agencies} agencies · ${data.edges.length} edges`
-            : " "}
-        </p>
+    <section
+      aria-labelledby="graph-heading"
+      className="overflow-hidden rounded-sm border border-border bg-surface"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div>
+          <h2 id="graph-heading" className="text-sm font-semibold">
+            Contract network
+          </h2>
+          <p className="font-mono text-xs text-muted">
+            {data
+              ? `${companies} companies · ${agencies} agencies · ${data.edges.length} edges`
+              : "\u00a0"}
+          </p>
+        </div>
         <div
           role="group"
           aria-label="Number of companies shown"
@@ -218,16 +226,16 @@ export default function GraphView({ initialData }: Props) {
             </button>
           ))}
         </div>
-      </div>
+      </header>
 
       {busy && (
         <p
           role="status"
-          className="mb-3 flex items-center gap-2 text-sm text-muted"
+          className="flex items-center gap-2 border-b border-border px-4 py-2 text-sm text-muted"
         >
           <span
             aria-hidden
-            className="inline-block size-3 animate-spin rounded-full border-2 border-border border-t-accent"
+            className="inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-accent"
           />
           Loading the top {loadingLimit} companies… this can take 10–20
           seconds.
@@ -236,7 +244,10 @@ export default function GraphView({ initialData }: Props) {
       )}
 
       {error && !busy && (
-        <p role="alert" className="mb-3 text-sm text-risk-high">
+        <p
+          role="alert"
+          className="border-b border-border px-4 py-2 text-sm text-risk-high"
+        >
           Could not load the top {error.limit}: {error.message}{" "}
           <button
             type="button"
@@ -252,17 +263,17 @@ export default function GraphView({ initialData }: Props) {
         <svg
           ref={svgRef}
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-auto w-full rounded-sm border border-border bg-surface"
+          className="block h-auto w-full"
           role="img"
           aria-label="Network graph of companies and the agencies that award them contracts"
         />
       ) : (
         // Same shape as the graph, so the page doesn't jump when data arrives.
         <div
-          className="w-full rounded-sm border border-border bg-surface"
+          className="w-full"
           style={{ aspectRatio: `${WIDTH} / ${HEIGHT}` }}
         />
       )}
-    </div>
+    </section>
   );
 }
