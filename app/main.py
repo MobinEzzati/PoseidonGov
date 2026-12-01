@@ -1,8 +1,18 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.routers import companies, fleet, health, memo
 
-app = FastAPI(title="PoseidonGov API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from ml.recompete_model import _load
+    _load()
+    yield
+
+
+app = FastAPI(title="PoseidonGov API", lifespan=lifespan)
 
 app.include_router(health.router)
 app.include_router(companies.router)

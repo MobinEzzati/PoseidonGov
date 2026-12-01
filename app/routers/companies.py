@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+
 from app.deps import db_cursor, require_company
 from ml.risk_scoring import (
     compute_hhi,
@@ -60,6 +61,8 @@ GRAPH_TOP_N = 25  # keep the graph legible; limits it to the companies with the 
 
 
 @router.get("/graph")
+@asynccontextmanager
+
 def get_company_graph(limit: int = GRAPH_TOP_N):
     limit = min(limit, 50)
 
