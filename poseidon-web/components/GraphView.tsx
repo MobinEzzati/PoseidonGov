@@ -54,6 +54,27 @@ function shortName(name: string): string {
   return name.length > 24 ? `${name.slice(0, 23)}…` : name;
 }
 
+// Dragging a node pins it where you drop it (fx/fy stay set).
+// Double-clicking a node releases it again.
+function makeDrag<E extends Element, N extends SimNode>(
+  simulation: d3.Simulation<SimNode, SimLink>,
+) {
+  return d3
+    .drag<E, N>()
+    .on("start", (event: d3.D3DragEvent<E, N, N>, d) => {
+      if (!event.active) simulation.alphaTarget(0.3).restart();
+      d.fx = d.x;
+      d.fy = d.y;
+    })
+    .on("drag", (event: d3.D3DragEvent<E, N, N>, d) => {
+      d.fx = event.x;
+      d.fy = event.y;
+    })
+    .on("end", (event: d3.D3DragEvent<E, N, N>) => {
+      if (!event.active) simulation.alphaTarget(0);
+    });
+}
+
 type Props = {
   // Top companies fetched on the server. Null if that fetch failed, in which
   // case this component fetches them itself.
@@ -63,8 +84,14 @@ type Props = {
 export default function GraphView({ initialData }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
+  // Lets React tell the D3 code to restyle when the selection changes.
+  const restyleRef = useRef<(() => void) | null>(null);
 
   const [data, setData] = useState<GraphData | null>(initialData);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The D3 event handlers are created once per graph, so they read the
+  // selection from a ref that always holds the latest value.
+  const selectedRef = useRef<string | null>(null);
   const [shownLimit, setShownLimit] = useState<number>(DEFAULT_LIMIT);
   const [loadingLimit, setLoadingLimit] = useState<number | null>(
     initialData ? null : DEFAULT_LIMIT,
@@ -83,6 +110,7 @@ export default function GraphView({ initialData }: Props) {
     if (cached) {
       setData(cached);
       setShownLimit(limit);
+      setSelectedId(null);
       setError(null);
       return;
     }
@@ -104,6 +132,7 @@ export default function GraphView({ initialData }: Props) {
         cache.current.set(limit, result);
         setData(result);
         setShownLimit(limit);
+        setSelectedId(null);
       })
       .catch((e: unknown) => {
         if (inFlight.current !== controller) return; // superseded or unmounted
@@ -237,14 +266,31 @@ export default function GraphView({ initialData }: Props) {
       .attr("dy", 3)
       .text((d) => shortName(d.id));
 
-    // Highlight a node and its neighbors; null restores the default view.
-    const highlight = (activeId: string | null) => {
+    // What is emphasized: the hovered node if any, otherwise the selected one.
+    let hoveredId: string | null = null;
+    const selectedNow = () =>
+      selectedRef.current && ids.has(selectedRef.current)
+        ? selectedRef.current
+        : null;
+
+    // Restyle only; never touches the layout or React state.
+    const restyle = () => {
+      const selected = selectedNow();
+      const activeId = hoveredId ?? selected;
       const near = activeId ? (neighbors.get(activeId) ?? new Set<string>()) : null;
       const isNear = (id: string) =>
         activeId === null || id === activeId || near!.has(id);
 
-      companySel.attr("opacity", (d) => (isNear(d.id) ? 1 : DIMMED_OPACITY));
-      agencySel.attr("opacity", (d) => (isNear(d.id) ? 1 : DIMMED_OPACITY));
+      companySel
+        .attr("opacity", (d) => (isNear(d.id) ? 1 : DIMMED_OPACITY))
+        .attr("stroke", (d) =>
+          d.id === selected ? "var(--color-accent)" : "var(--color-bg)",
+        )
+        .attr("stroke-width", (d) => (d.id === selected ? 3 : 1.5));
+      agencySel
+        .attr("opacity", (d) => (isNear(d.id) ? 1 : DIMMED_OPACITY))
+        .attr("stroke", (d) => (d.id === selected ? "var(--color-accent)" : "none"))
+        .attr("stroke-width", 2.5);
       linkSel.attr("stroke-opacity", (l) => {
         if (activeId === null) return 0.5;
         const touches =
@@ -257,15 +303,32 @@ export default function GraphView({ initialData }: Props) {
         return isNear(d.id) ? 1 : 0;
       });
     };
-    highlight(null);
+    restyleRef.current = restyle;
+    restyle();
 
+    const hover = (id: string | null) => {
+      hoveredId = id;
+      restyle();
+    };
     companySel
-      .on("mouseenter", (_event, d) => highlight(d.id))
-      .on("mouseleave", () => highlight(null));
+      .on("mouseenter", (_event, d) => hover(d.id))
+      .on("mouseleave", () => hover(null));
     agencySel
-      .on("mouseenter", (_event, d) => highlight(d.id))
-      .on("mouseleave", () => highlight(null));
-    svg.on("mouseleave", () => highlight(null));
+      .on("mouseenter", (_event, d) => hover(d.id))
+      .on("mouseleave", () => hover(null));
+    svg.on("mouseleave", () => hover(null));
+
+    // Click a node to select it; click the empty background to clear.
+    // (d3-drag and d3-zoom swallow the click that ends a drag or a pan.)
+    companySel.on("click", (event: MouseEvent, d) => {
+      event.stopPropagation();
+      setSelectedId(d.id);
+    });
+    agencySel.on("click", (event: MouseEvent, d) => {
+      event.stopPropagation();
+      setSelectedId(d.id);
+    });
+    svg.on("click", () => setSelectedId(null));
 
     // Zoom with the wheel or a pinch, pan by dragging the background.
     const zoom = d3
@@ -297,6 +360,16 @@ export default function GraphView({ initialData }: Props) {
       .force("y", d3.forceY(HEIGHT / 2).strength(0.1))
       .force("collide", d3.forceCollide<SimNode>((d) => nodeRadius(d) + 3));
 
+    companySel.call(makeDrag<SVGCircleElement, SimCompany>(simulation));
+    agencySel.call(makeDrag<SVGRectElement, SimAgency>(simulation));
+    const release = (_event: MouseEvent, d: SimNode) => {
+      d.fx = null;
+      d.fy = null;
+      simulation.alpha(0.3).restart();
+    };
+    companySel.on("dblclick", release);
+    agencySel.on("dblclick", release);
+
     simulation.on("tick", () => {
       // After forceLink resolves ids, source/target are node objects.
       linkSel
@@ -314,10 +387,27 @@ export default function GraphView({ initialData }: Props) {
     return () => {
       simulation.stop();
       svg.interrupt();
-      svg.on(".zoom", null).on("mouseleave", null);
+      svg.on(".zoom", null).on("mouseleave", null).on("click", null);
       resetViewRef.current = null;
+      restyleRef.current = null;
     };
   }, [data]);
+
+  // Selection changed: update the ring and highlight (no redraw).
+  useEffect(() => {
+    selectedRef.current = selectedId;
+    restyleRef.current?.();
+  }, [selectedId]);
+
+  // Escape clears the selection.
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedId]);
 
   const companies = data?.nodes.filter((n) => n.type === "company").length ?? 0;
   const agencies = data ? data.nodes.length - companies : 0;
@@ -373,6 +463,33 @@ export default function GraphView({ initialData }: Props) {
           ))}
         </div>
       </header>
+
+      {data && (
+        <div
+          aria-live="polite"
+          className="flex h-10 items-center gap-2 border-b border-border px-4 text-xs text-muted"
+        >
+          {selectedId ? (
+            <>
+              <span>Selected</span>
+              <span className="inline-flex min-w-0 items-center gap-1 rounded-sm border border-accent bg-surface-2 py-0.5 pl-2 pr-1 text-text">
+                <span className="truncate">{selectedId}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  aria-label={`Clear selection: ${selectedId}`}
+                  className="rounded-sm px-1.5 hover:bg-border"
+                >
+                  ✕
+                </button>
+              </span>
+              <span className="hidden shrink-0 sm:inline">Esc to clear</span>
+            </>
+          ) : (
+            <span>Click a company or agency to select it</span>
+          )}
+        </div>
+      )}
 
       {busy && (
         <p

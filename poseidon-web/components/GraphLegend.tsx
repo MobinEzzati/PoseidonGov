@@ -50,7 +50,7 @@ export default function GraphLegend() {
       </div>
 
       <p className="lg:ml-auto">
-        Scroll to zoom · drag to pan · hover to highlight
+        Scroll to zoom · drag to pan · drag a node to pin it, double-click to release
       </p>
     </div>
   );
