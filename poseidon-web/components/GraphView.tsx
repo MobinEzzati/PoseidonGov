@@ -11,6 +11,7 @@ import {
   type GraphData,
 } from "@/lib/api";
 import { formatUsd } from "@/lib/format";
+import DataTable from "@/components/DataTable";
 import GraphLegend from "@/components/GraphLegend";
 import Inspector from "@/components/Inspector";
 import KpiTiles from "@/components/KpiTiles";
@@ -91,6 +92,9 @@ export default function GraphView({ initialData }: Props) {
 
   const [data, setData] = useState<GraphData | null>(initialData);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The graph stays mounted (just hidden) while the table is shown, so zoom,
+  // pinned nodes and the layout are still there when you switch back.
+  const [view, setView] = useState<"graph" | "table">("graph");
   // The D3 event handlers are created once per graph, so they read the
   // selection from a ref that always holds the latest value.
   const selectedRef = useRef<string | null>(null);
@@ -443,38 +447,59 @@ export default function GraphView({ initialData }: Props) {
                 : "\u00a0"}
             </p>
           </div>
-          <div
-            role="group"
-            aria-label="Number of companies shown"
-            className="flex items-center gap-2"
-          >
-            <button
-              type="button"
-              disabled={!data}
-              onClick={() => resetViewRef.current?.()}
-              className="mr-2 rounded-sm border border-border px-3 py-1 text-sm text-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Reset view
-            </button>
-            <span className="text-xs uppercase tracking-wide text-muted">
-              Top
-            </span>
-            {LIMIT_OPTIONS.map((n) => (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div role="group" aria-label="View" className="flex items-center gap-1">
+              {(["graph", "table"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => setView(v)}
+                  className={`rounded-sm border px-3 py-1 text-sm capitalize ${
+                    view === v
+                      ? "border-accent bg-surface-2 text-text"
+                      : "border-border text-muted hover:text-text"
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+            {view === "graph" && (
               <button
-                key={n}
                 type="button"
-                aria-pressed={data !== null && shownLimit === n}
-                disabled={busy}
-                onClick={() => load(n)}
-                className={`rounded-sm border px-3 py-1 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-50 ${
-                  data !== null && shownLimit === n
-                    ? "border-accent bg-surface-2 text-text"
-                    : "border-border text-muted hover:text-text"
-                }`}
+                disabled={!data}
+                onClick={() => resetViewRef.current?.()}
+                className="rounded-sm border border-border px-3 py-1 text-sm text-muted hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {n}
+                Reset view
               </button>
-            ))}
+            )}
+            <div
+              role="group"
+              aria-label="Number of companies shown"
+              className="flex items-center gap-2"
+            >
+              <span className="text-xs uppercase tracking-wide text-muted">
+                Top
+              </span>
+              {LIMIT_OPTIONS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={data !== null && shownLimit === n}
+                  disabled={busy}
+                  onClick={() => load(n)}
+                  className={`rounded-sm border px-3 py-1 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-50 ${
+                    data !== null && shownLimit === n
+                      ? "border-accent bg-surface-2 text-text"
+                      : "border-border text-muted hover:text-text"
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
           </div>
         </header>
 
@@ -500,7 +525,11 @@ export default function GraphView({ initialData }: Props) {
                 <span className="hidden shrink-0 sm:inline">Esc to clear</span>
               </>
             ) : (
-              <span>Click a company or agency to select it</span>
+              <span>
+                {view === "graph"
+                  ? "Click a company or agency to select it"
+                  : "Choose a company to see its details"}
+              </span>
             )}
           </div>
         )}
@@ -537,13 +566,24 @@ export default function GraphView({ initialData }: Props) {
         )}
 
         {data ? (
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            className="block h-auto w-full cursor-grab active:cursor-grabbing"
-            role="img"
-            aria-label="Network graph of companies and the agencies that award them contracts"
-          />
+          <>
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+              className={`block h-auto w-full cursor-grab active:cursor-grabbing ${
+                view === "graph" ? "" : "hidden"
+              }`}
+              role="img"
+              aria-label="Network graph of companies and the agencies that award them contracts"
+            />
+            {view === "table" && (
+              <DataTable
+                data={data}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+              />
+            )}
+          </>
         ) : (
           // Same shape as the graph, so the page doesn't jump when data arrives.
           <div
@@ -552,7 +592,7 @@ export default function GraphView({ initialData }: Props) {
           />
         )}
 
-        {data && <GraphLegend />}
+        {data && view === "graph" && <GraphLegend />}
       </section>
       <Inspector
         node={selectedNode}
