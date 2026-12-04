@@ -17,7 +17,7 @@ diligence engine for PE more broadly, not just this niche.
 - 160+ companies scored, 4,730 contracts, 316K aircraft records
 
 ## Stack
-Python, FastAPI, Streamlit, PostgreSQL (pgvector), Docker, AWS (RDS, ECR, Bedrock, EC2)
+Python, FastAPI, Streamlit, PostgreSQL (pgvector), Docker, AWS (RDS, ECR, Bedrock, EC2), Nextjs, typeScript
 
 ## Run locally
 ```bash
