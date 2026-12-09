@@ -69,9 +69,11 @@ poseidon-web Next.js frontend (not built yet)
 Run Python modules from the repo root, e.g. `python -m ml.memo_agent`.
 
 ## CI/CD
-Pushing to `main` runs `.github/workflows/continuous-integration.yml`, which
-builds the Docker image and pushes it to Amazon ECR. The EC2 deploy step is
-currently disabled in the workflow.
+`.github/workflows/continuous-integration.yml` runs the Python tests
+(`pytest tests`) and the frontend tests (`npm test` in `poseidon-web/`) on every
+pull request and every push to `main`. Only on `main`, and only if the tests
+pass, it then builds the Docker image, pushes it to Amazon ECR, and deploys it
+to the `poseidongov-api` Lambda function.
 
 ## Built by
 Mobin Ezzati | MS Computer Science (AI/ML)
