@@ -1,5 +1,6 @@
 import type { CompanyNode, GraphEdge, GraphNode } from "@/lib/api";
 import { formatUsd } from "@/lib/format";
+import MemoPanel from "@/components/MemoPanel";
 import RiskBadge from "@/components/RiskBadge";
 
 type Props = {
@@ -127,6 +128,8 @@ function CompanyDetails({
           help="Higher is riskier. A relative ranking, not a probability."
         />
       </div>
+      {/* key: a new company gets a fresh panel, never the last one's memo. */}
+      <MemoPanel key={company.id} company={company.id} />
       <BreakdownList title="Revenue by agency" rows={rows} onSelect={onSelect} />
     </>
   );
