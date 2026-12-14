@@ -20,7 +20,34 @@ os.environ["LANGCHAIN_PROJECT"] = os.environ.get("LANGCHAIN_PROJECT", "poseidong
 os.environ["LANGSMITH_ENDPOINT"] = os.environ.get("LANGSMITH_ENDPOINT","https://eu.api.smith.langchain.com")
 
 client = boto3.client("bedrock-runtime", region_name="us-east-1")
-MODEL = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+MODEL = "us.anthropic.claude-sonnet-4-6"
+
+# Below this many agencies in the breakdown, there's too little contract
+# history to write a confident memo — the LLM would still try, and could
+# sound just as authoritative on 1 contract as on 100. Refuse instead.
+MIN_BREAKDOWN_ROWS = 1
+
+
+def _insufficient_data_memo(company_name: str) -> str:
+    """Same tag format as a real memo, so parse_memo() and downstream code
+    don't need to handle a different shape — just honest, thin content
+    instead of the LLM improvising confidence it doesn't have."""
+
+    return f"""<executive_summary>
+Insufficient contract history for {company_name} to generate a reliable diligence memo. No agency award data was found for this company in our database.
+</executive_summary>
+<key_risks>
+- No data available to assess concentration or recompete risk.
+</key_risks>
+<recommendation>
+INSUFFICIENT DATA — do not rely on this memo for a decision. Verify the company name or expand data sources before evaluating.
+</recommendation>
+<advises>
+- Confirm the company name matches official contracting records (recipient name variations are common).
+- Check whether this company's awards fall outside our currently ingested NAICS codes or date range.
+- Consider manual research before including this company in diligence.
+</advises>
+"""
 
 
 @traceable(name="generate_memo")
@@ -30,6 +57,9 @@ def generate_memo(cur, company_name: str) -> str:
     hhi = compute_hhi(cur, company_name)
     recompete = compute_recompete(cur, company_name)
     breakdown = get_agency_breakdown(cur, company_name)
+
+    if len(breakdown) < MIN_BREAKDOWN_ROWS:
+        return _insufficient_data_memo(company_name)
 
     # Build the context
     agency_text = "\n".join([
@@ -58,13 +88,10 @@ Respond in EXACTLY this format:
 </key_risks>
 <recommendation>
 PASS or PROCEED — one sentence reason
-Mention what advise our Business consulting team can provide to this business to make them more valuable ==> in three bullet points
 </recommendation>
-<Advises>
-Mention what advise our Business consulting team can provide to this business to make them more valuable - in three bullet points
-
-</Advises
-
+<advises>
+Mention what advice our Business consulting team can provide to this business to make them more valuable - in three bullet points
+</advises>
 """
 
     response = client.invoke_model(
@@ -84,11 +111,12 @@ def parse_memo(memo_text: str) -> dict:
     def extract(tag, text):
         match = re.search(f"<{tag}>(.*?)</{tag}>", text, re.DOTALL)
         return match.group(1).strip() if match else ""
-    
+
     return {
         "executive_summary": extract("executive_summary", memo_text),
         "key_risks": extract("key_risks", memo_text),
         "recommendation": extract("recommendation", memo_text),
+        "advises": extract("advises", memo_text),
     }
 
 if __name__ == "__main__":
