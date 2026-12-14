@@ -92,11 +92,13 @@ function MemoBody({ memo }: { memo: Memo }) {
         </>
       )}
 
-      {memo.advises.trim() && (
-        <>
-          <SectionTitle>How we could add value</SectionTitle>
-          <BulletList text={memo.advises} />
-        </>
+    <SectionTitle>How we could add value</SectionTitle>
+      {memo.advises.trim() ? (
+        <BulletList text={memo.advises} />
+      ) : (
+        <p className="text-sm italic text-text/60">
+          No specific advice was generated for this company.
+        </p>
       )}
     </div>
   );
