@@ -67,7 +67,9 @@ def generate_memo(cur, company_name: str) -> str:
         for row in breakdown
     ])
 
-    prompt = f"""You are a PE deal analyst. Write a concise investment diligence memo.
+    # The recommendation comes first so that, if the output is ever cut off,
+    # the verdict survives. parse_memo() finds sections by tag, not position.
+    prompt = f"""Write a concise investment diligence memo.
 
 COMPANY: {company_name}
 
@@ -79,18 +81,19 @@ AGENCY BREAKDOWN:
 {agency_text}
 
 Respond in EXACTLY this format:
+<recommendation>
+PASS or PROCEED — one sentence reason
+</recommendation>
 <executive_summary>
 2-3 sentences
 </executive_summary>
 <key_risks>
-- Risk with specific numbers
-- Risk with specific numbers
+At most 3 bullets, one line each, with specific numbers:
+- Risk
 </key_risks>
-<recommendation>
-PASS or PROCEED — one sentence reason
-</recommendation>
 <advises>
-Mention what advice our Business consulting team can provide to this business to make them more valuable - in three bullet points
+Exactly 3 bullets, one line each: advice our business consulting team can give this company to make it more valuable.
+- Advice
 </advises>
 """
 
@@ -98,12 +101,17 @@ Mention what advice our Business consulting team can provide to this business to
         modelId=MODEL,
         body=json.dumps({
             "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 500,
+            "max_tokens": 1500,
+            "system":"You are a helpful PE Analyst assistant specializing in aviation and government contracts.",
             "messages": [{"role": "user", "content": prompt}]
         })
     )
 
     result = json.loads(response["body"].read())
+    # A cut-off memo is missing sections; fail loudly so the API returns 502
+    # instead of a memo that silently has no verdict.
+    if result.get("stop_reason") == "max_tokens":
+        raise RuntimeError(f"Memo for {company_name} was cut off at max_tokens")
     return result["content"][0]["text"]
 
 
