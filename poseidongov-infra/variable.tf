@@ -39,13 +39,18 @@ variable "deploy_lambda" {
 }
 
 variable "image_tag" {
-  description = "Tag of the container image in ECR that Lambda should run"
+  description = "Tag of the container image in ECR that Lambda should run (the commit SHA)"
   type        = string
-  default     = "latest"
+  default     = null
+
+  validation {
+    condition     = !var.deploy_lambda || var.image_tag != null
+    error_message = "Set image_tag when deploy_lambda is true."
+  }
 }
 
 variable "schedule_expression" {
   description = "When EventBridge triggers the ingest Lambda"
   type        = string
-  default     = "cron(0 4 * * ? *)" # every day at 06:00 UTC
+  default     = "cron(0 4 * * ? *)" # every day at 04:00 UTC
 }

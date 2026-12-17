@@ -46,8 +46,8 @@ resource "aws_ecr_lifecycle_policy" "api" {
           countNumber = 10
         }
         action = { type = "expire" }
-     
-     
+
+
       }
 
     ]
