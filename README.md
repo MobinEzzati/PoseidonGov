@@ -11,7 +11,7 @@ diligence engine for PE more broadly, not just this niche.
 <img width="628" height="673" alt="PoseidonGov dashboard" src="https://github.com/user-attachments/assets/16c2f72c-7ef6-4df6-b35e-067519eb823a" />
 
 ## What it does
-- Ingests federal procurement data (USASpending, SAM.gov(SAM.gov opportunities: exploration script, not yet loaded) for future contracts d, FAA aircraft registry)
+- Ingests federal procurement data (USASpending, SAM.gov(SAM.gov opportunities: exploration script, not yet loaded) for future contracts, FAA aircraft registry)
 - ML risk scoring: HHI revenue concentration + XGBoost recompete risk
 - AI-generated diligence memos via AWS Bedrock (Claude Sonnet 4.6)
 - Interactive web app: a contract network graph of companies and agencies,
