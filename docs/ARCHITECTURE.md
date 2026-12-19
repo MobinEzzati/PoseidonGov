@@ -1,4 +1,6 @@
-Developed a responsive React frontend consuming backend endpoints, managing the end-to-end software development life cycle through disciplined Git workflows and API contract iterations.# PoseidonGov Intelligence — Technical Architecture
+# PoseidonGov Intelligence — Technical Architecture
+
+> **Note:** This is the target design. The current build is a subset: see the [README](../README.md) for what's deployed today.
 
 **An AI/ML + MLOps deal-intelligence platform for private equity in aviation and government-contract-dependent assets.**
 
