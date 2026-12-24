@@ -1,6 +1,5 @@
 import type { CompanyNode, GraphEdge, GraphNode } from "@/lib/api";
 import { formatUsd } from "@/lib/format";
-import MemoPanel from "@/components/MemoPanel";
 import RiskBadge from "@/components/RiskBadge";
 
 type Props = {
@@ -128,8 +127,14 @@ function CompanyDetails({
           help="Higher is riskier. A relative ranking, not a probability."
         />
       </div>
-      {/* key: a new company gets a fresh panel, never the last one's memo. */}
-      <MemoPanel key={company.id} company={company.id} />
+      {/* The public API cannot call the LLM, so live memos are off until saved
+          memos are served from the database. MemoPanel is kept for that. */}
+      <section className="border-t border-border pb-3 pt-3">
+        <h3 className="text-xs uppercase tracking-wide text-muted">
+          AI diligence memo
+        </h3>
+        <p className="mt-1 text-xs text-muted">Coming soon.</p>
+      </section>
       <BreakdownList title="Revenue by agency" rows={rows} onSelect={onSelect} />
     </>
   );
