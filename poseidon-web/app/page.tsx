@@ -26,7 +26,9 @@ export default async function Home() {
         <GraphView initialData={initialData} />
       </main>
       <footer className="border-t border-border px-6 py-3 text-xs text-muted">
-        Data sources: USASpending.gov · FAA Aircraft Registry · SAM.gov
+        Data sources: USASpending.gov contracts, 2023–2025 (as of{" "}
+        <time dateTime="2026-09-11">Sep 11, 2026</time>) · FAA Aircraft Registry
+        (as of <time dateTime="2026-08-31">Aug 31, 2026</time>)
       </footer>
     </>
   );
